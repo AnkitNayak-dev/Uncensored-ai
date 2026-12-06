@@ -472,44 +472,56 @@ Response style:
     let apiStream;
     let keyIndex = 1;
     let provider = 'groq';
+    const keySource = customKey
+        ? 'user_custom_key'
+        : (isAdmin && process.env.GROQ_ADMIN_API_KEY)
+            ? 'admin_reserved'
+            : 'public_rotation';
 
-    if (customKey) {
-        // User provided their own Groq API key: call Groq directly (solo, zero shared quota consumed)
-        const client = new OpenAI({ apiKey: customKey, baseURL: 'https://api.groq.com/openai/v1', maxRetries: 1 });
-        apiStream = await client.chat.completions.create({
-            model: "openai/gpt-oss-120b",
-            messages,
-            temperature: 0.7,
-            top_p: 1,
-            max_tokens: 1024,
-            stream: true
-        });
-        provider = 'user_custom_key';
-    } else if (isAdmin && process.env.GROQ_ADMIN_API_KEY) {
-        // Admin with dedicated reserved key
-        const client = new OpenAI({ apiKey: process.env.GROQ_ADMIN_API_KEY.trim(), baseURL: 'https://api.groq.com/openai/v1', maxRetries: 1 });
-        apiStream = await client.chat.completions.create({
-            model: "openai/gpt-oss-120b",
-            messages,
-            temperature: 0.7,
-            top_p: 1,
-            max_tokens: 1024,
-            stream: true
-        });
-        provider = 'admin_reserved';
-    } else {
-        // Standard public traffic: round-robin across shared server keys
-        const rotated = await groqCreateWithRotation({
-            model: "openai/gpt-oss-120b",
-            messages,
-            temperature: 0.7,
-            top_p: 1,
-            max_tokens: 1024,
-            stream: true
-        });
-        apiStream = rotated.result;
-        keyIndex = rotated.keyIndex;
-        provider = rotated.provider;
+    try {
+        if (customKey) {
+            // User provided their own Groq API key: call Groq directly (solo, zero shared quota consumed)
+            const client = new OpenAI({ apiKey: customKey, baseURL: 'https://api.groq.com/openai/v1', maxRetries: 1 });
+            apiStream = await client.chat.completions.create({
+                model: "openai/gpt-oss-120b",
+                messages,
+                temperature: 0.7,
+                top_p: 1,
+                max_tokens: 1024,
+                stream: true
+            });
+            provider = 'user_custom_key';
+        } else if (isAdmin && process.env.GROQ_ADMIN_API_KEY) {
+            // Admin with dedicated reserved key
+            const client = new OpenAI({ apiKey: process.env.GROQ_ADMIN_API_KEY.trim(), baseURL: 'https://api.groq.com/openai/v1', maxRetries: 1 });
+            apiStream = await client.chat.completions.create({
+                model: "openai/gpt-oss-120b",
+                messages,
+                temperature: 0.7,
+                top_p: 1,
+                max_tokens: 1024,
+                stream: true
+            });
+            provider = 'admin_reserved';
+        } else {
+            // Standard public traffic: round-robin across shared server keys
+            const rotated = await groqCreateWithRotation({
+                model: "openai/gpt-oss-120b",
+                messages,
+                temperature: 0.7,
+                top_p: 1,
+                max_tokens: 1024,
+                stream: true
+            });
+            apiStream = rotated.result;
+            keyIndex = rotated.keyIndex;
+            provider = rotated.provider;
+        }
+    } catch (err) {
+        if (err && typeof err === 'object') {
+            err.keySource = keySource;
+        }
+        throw err;
     }
 
     const encoder = new TextEncoder();
@@ -528,7 +540,7 @@ Response style:
         }
     });
 
-    return { readable, keyIndex, provider };
+    return { readable, keyIndex, provider, keySource };
 }
 
 
@@ -681,7 +693,7 @@ async function handleRequest(request) {
             }
 
             if (body.messages) {
-                const { readable: readableStream } = await streamChatText(body.messages, {
+                const { readable: readableStream, keySource } = await streamChatText(body.messages, {
                     customKey: isCustomKeyUser ? customGroqKey : null,
                     isAdmin: isSpecialUser
                 });
@@ -690,6 +702,7 @@ async function handleRequest(request) {
                     "X-Content-Type-Options": "nosniff",
                     "Cache-Control": "no-cache",
                     "Transfer-Encoding": "chunked",
+                    "X-Key-Source": keySource,
                 };
 
                 if (rlResult && rlResult.remaining !== undefined) {
@@ -823,15 +836,16 @@ export async function POST(request) {
     } catch (e) {
         console.error('[API ERROR - POST]', e?.message || e);
         console.error(e?.stack || '');
+        const errorHeaders = e?.keySource ? { "X-Key-Source": e.keySource } : undefined;
         if (e?.status === 401 || e?.message?.includes('Invalid API Key') || e?.message?.includes('invalid_api_key')) {
-            return new NextResponse("Invalid Groq API Key. Please verify the key you entered.", { status: 401 });
+            return new NextResponse("Invalid Groq API Key. Please verify the key you entered.", { status: 401, headers: errorHeaders });
         }
         if (isDailyTokenQuotaError(e)) {
-            return new NextResponse("We're a bit busy right now! Our servers have reached their daily capacity. Please try again in a little while.", { status: 429 });
+            return new NextResponse("We're a bit busy right now! Our servers have reached their daily capacity. Please try again in a little while.", { status: 429, headers: errorHeaders });
         }
         if (isRateLimitError(e)) {
-            return new NextResponse("We're a bit busy right now! Too many people are using the service. Please try again in a moment.", { status: 429 });
+            return new NextResponse("We're a bit busy right now! Too many people are using the service. Please try again in a moment.", { status: 429, headers: errorHeaders });
         }
-        return new NextResponse("Something went wrong. Please try again later.", { status: 500 });
+        return new NextResponse("Something went wrong. Please try again later.", { status: 500, headers: errorHeaders });
     }
 }
