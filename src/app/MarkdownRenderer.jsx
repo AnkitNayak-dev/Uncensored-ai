@@ -52,32 +52,38 @@ const CodeBlock = ({ inline, className, children, ...props }) => {
   );
 };
 
-export const MarkdownRenderer = ({ content }) => {
+const REMARK_PLUGINS = [remarkGfm];
+
+const MARKDOWN_COMPONENTS = {
+  code: CodeBlock,
+  h1: ({node, ...props}) => <h1 className="text-2xl font-bold mt-6 mb-3 text-white" {...props} />,
+  h2: ({node, ...props}) => <h2 className="text-xl font-bold mt-5 mb-2.5 text-white" {...props} />,
+  h3: ({node, ...props}) => <h3 className="text-lg font-semibold mt-4 mb-2 text-white" {...props} />,
+  h4: ({node, ...props}) => <h4 className="text-base font-semibold mt-3 mb-1.5 text-white" {...props} />,
+  p: ({node, ...props}) => <p className="my-2 leading-[1.75] text-gray-300" {...props} />,
+  ul: ({node, ...props}) => <ul className="list-disc pl-6 my-2 space-y-1.5" {...props} />,
+  ol: ({node, ...props}) => <ol className="list-decimal pl-6 my-2 space-y-1.5" {...props} />,
+  li: ({node, ...props}) => <li className="pl-1 text-gray-300 leading-relaxed" {...props} />,
+  a: ({node, ...props}) => <a className="text-blue-400 hover:text-blue-300 hover:underline transition-colors" target="_blank" rel="noopener noreferrer" {...props} />,
+  blockquote: ({node, ...props}) => <blockquote className="border-l-3 border-[#4a4a6e] pl-4 py-1 my-3 bg-[#141420] rounded-r text-gray-400 italic" {...props} />,
+  table: ({node, ...props}) => <div className="overflow-x-auto my-4"><table className="w-full text-left border-collapse border border-[#2a2a3e]" {...props} /></div>,
+  th: ({node, ...props}) => <th className="bg-[#1a1a2e] p-2.5 border border-[#2a2a3e] font-semibold text-gray-200" {...props} />,
+  td: ({node, ...props}) => <td className="p-2.5 border border-[#2a2a3e] text-gray-300" {...props} />,
+  strong: ({node, ...props}) => <strong className="text-white font-semibold" {...props} />,
+  hr: ({node, ...props}) => <hr className="border-[#2a2a3e] my-4" {...props} />,
+};
+
+export const MarkdownRenderer = React.memo(({ content }) => {
   return (
     <div className="text-gray-200 leading-relaxed">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          code: CodeBlock,
-          h1: ({node, ...props}) => <h1 className="text-2xl font-bold mt-6 mb-3 text-white" {...props} />,
-          h2: ({node, ...props}) => <h2 className="text-xl font-bold mt-5 mb-2.5 text-white" {...props} />,
-          h3: ({node, ...props}) => <h3 className="text-lg font-semibold mt-4 mb-2 text-white" {...props} />,
-          h4: ({node, ...props}) => <h4 className="text-base font-semibold mt-3 mb-1.5 text-white" {...props} />,
-          p: ({node, ...props}) => <p className="my-2 leading-[1.75] text-gray-300" {...props} />,
-          ul: ({node, ...props}) => <ul className="list-disc pl-6 my-2 space-y-1.5" {...props} />,
-          ol: ({node, ...props}) => <ol className="list-decimal pl-6 my-2 space-y-1.5" {...props} />,
-          li: ({node, ...props}) => <li className="pl-1 text-gray-300 leading-relaxed" {...props} />,
-          a: ({node, ...props}) => <a className="text-blue-400 hover:text-blue-300 hover:underline transition-colors" target="_blank" rel="noopener noreferrer" {...props} />,
-          blockquote: ({node, ...props}) => <blockquote className="border-l-3 border-[#4a4a6e] pl-4 py-1 my-3 bg-[#141420] rounded-r text-gray-400 italic" {...props} />,
-          table: ({node, ...props}) => <div className="overflow-x-auto my-4"><table className="w-full text-left border-collapse border border-[#2a2a3e]" {...props} /></div>,
-          th: ({node, ...props}) => <th className="bg-[#1a1a2e] p-2.5 border border-[#2a2a3e] font-semibold text-gray-200" {...props} />,
-          td: ({node, ...props}) => <td className="p-2.5 border border-[#2a2a3e] text-gray-300" {...props} />,
-          strong: ({node, ...props}) => <strong className="text-white font-semibold" {...props} />,
-          hr: ({node, ...props}) => <hr className="border-[#2a2a3e] my-4" {...props} />,
-        }}
+        remarkPlugins={REMARK_PLUGINS}
+        components={MARKDOWN_COMPONENTS}
       >
         {content}
       </ReactMarkdown>
     </div>
   );
-};
+});
+
+MarkdownRenderer.displayName = 'MarkdownRenderer';

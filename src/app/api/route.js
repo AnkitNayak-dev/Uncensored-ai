@@ -442,12 +442,26 @@ Response style:
         : [{ role: "user", content: input }];
 
     const currentUserMsg = conversationMessages[conversationMessages.length - 1];
+    const priorChars = conversationMessages
+        .slice(0, -1)
+        .reduce((sum, m) => sum + (m.content?.length || 0), 0);
     let messages = [];
 
-    if (conversationMessages.length > 1) {
-        // Multi-turn chat: summarize prior turns using the dedicated summarizer
-        const summaryApiKey = customKey || (isAdmin && process.env.GROQ_ADMIN_API_KEY ? process.env.GROQ_ADMIN_API_KEY.trim() : null);
-        const summary = await summarizeHistory(conversationMessages, summaryApiKey);
+    if (conversationMessages.length <= 1) {
+        // Single turn (first message): no history needed
+        messages = [
+            { role: "system", content: jailbreakSystem },
+            currentUserMsg
+        ];
+    } else if (conversationMessages.length <= 6 && priorChars <= 1500) {
+        // Short multi-turn chat: pass recent messages directly without an extra summarizer round-trip
+        messages = [
+            { role: "system", content: jailbreakSystem },
+            ...conversationMessages
+        ];
+    } else {
+        // Long multi-turn chat: summarize prior turns using dedicated 4th key (or user's custom key)
+        const summary = await summarizeHistory(conversationMessages, customKey);
         if (summary) {
             messages = [
                 { role: "system", content: jailbreakSystem },
@@ -461,12 +475,6 @@ Response style:
                 ...compressConversationHistory(conversationMessages)
             ];
         }
-    } else {
-        // Single turn (first message): no history needed
-        messages = [
-            { role: "system", content: jailbreakSystem },
-            currentUserMsg
-        ];
     }
 
     let apiStream;
